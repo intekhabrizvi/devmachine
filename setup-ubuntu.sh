@@ -69,7 +69,7 @@ if [[ "$KEEP_EXISTING" != "y" ]]; then
 
   GIT_EMAIL=""
   while [[ -z "$GIT_EMAIL" ]]; do
-    read -rp "Your Email address: " GIT_EMAIL
+    read -rp "you@example.com: " GIT_EMAIL
     if [[ -z "$GIT_EMAIL" ]]; then
       warn "Email can't be empty."
     elif [[ ! "$GIT_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
@@ -84,18 +84,37 @@ if [[ "$KEEP_EXISTING" != "y" ]]; then
 fi
 
 # ---------- 3. NVM + Node.js + npm ----------
-log "Installing NVM ${NVM_VERSION}"
-curl -o- "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" | bash
-
-# Make nvm available in this script's current shell
 export NVM_DIR="$HOME/.nvm"
+
+if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+  log "NVM already installed at ${NVM_DIR} — skipping NVM install"
+else
+  log "Installing NVM ${NVM_VERSION}"
+  curl -o- "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" | bash
+fi
+
+# nvm's own scripts reference some variables (e.g. PROVIDED_VERSION) without
+# a safe default, so they crash with "unbound variable" under `set -u` when
+# only --lts is passed. Temporarily relax nounset just for this block.
+set +u
 # shellcheck disable=SC1091
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 
-log "Installing latest LTS Node.js (npm comes bundled with it)"
-nvm install $NODE_LTS
-nvm use $NODE_LTS
-nvm alias default $NODE_LTS
+shopt -s nullglob
+existing_node_versions=("$NVM_DIR"/versions/node/*/)
+shopt -u nullglob
+
+if [[ ${#existing_node_versions[@]} -gt 0 ]]; then
+  log "A Node.js version is already installed via nvm ($(nvm current 2>/dev/null)) — skipping install"
+  nvm use $NODE_LTS 2>/dev/null || nvm use default 2>/dev/null || true
+else
+  log "Installing latest LTS Node.js (npm comes bundled with it)"
+  nvm install $NODE_LTS
+  nvm use $NODE_LTS
+fi
+# Note: `nvm install --lts` already sets the "default" alias to the latest
+# LTS automatically; `nvm alias default --lts` is not valid nvm syntax.
+set -u
 
 # ---------- 4. Docker Engine + Docker Compose plugin ----------
 log "Removing any conflicting old Docker packages"
